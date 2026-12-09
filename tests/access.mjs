@@ -155,6 +155,10 @@ if (!sameAnswer) failures.push('두 로그인 실패 응답이 다릅니다');
 note(`두 거절 응답 본문 비교: ${sameAnswer ? '완전히 같음' : '다름'}`);
 await check('거절: 같은 이메일로 두 번째 가입', 422, '/auth/v1/signup', { body: { email: email('b'), password } });
 
+// 저장값 비교(같은 비밀번호, 다른 해시)는 A·B가 같은 비밀번호여야 하므로 되돌린다.
+const back = (await login('a', newPassword)).data;
+await check('A의 비밀번호를 B와 같은 처음 값으로 되돌림', 200, '/auth/v1/user', { method: 'PUT', token: back.access_token, body: { password } });
+
 title('부록. 5일 관찰의 순서 강제와 계정 삭제');
 const C = await signUp('c');
 await seed(C);
