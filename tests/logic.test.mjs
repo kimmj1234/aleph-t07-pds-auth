@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { review, sortTasks, filterTasks, parseTags, seoulDate, seoulToISO, isoToSeoulInput, minutes } from '../logic.js';
+import { review, sortTasks, filterTasks, parseTags, seoulDate, seoulToISO, isoToSeoulInput, minutes, observe } from '../logic.js';
 
 const task = (id, extra) => ({
   id, plan_id: 'p', title: id, tags: [], priority: 2, estimated_minutes: 60,
@@ -54,4 +54,13 @@ test('태그, 서울 시간, 분 표기', () => {
   assert.equal(seoulToISO('2026-12-07T00:30'), '2026-12-06T15:30:00.000Z');
   assert.equal(isoToSeoulInput('2026-12-06T15:30:00Z'), '2026-12-07T00:30');
   assert.deepEqual([minutes(0), minutes(45), minutes(120), minutes(-75)], ['0분', '45분', '2시간', '-1시간 15분']);
+});
+
+test('T07 C132 C08 5일 합계·평균은 같은 규칙으로 전·후를 계산한다', () => {
+  const days = [4, 5, 3, 7, 7].map((value, i) => ({ day_no: i + 1, value }));
+  const o = observe(days);
+  assert.deepEqual(o.all, { count: 5, total: 26, average: 5.2 });
+  assert.deepEqual(o.before, { count: 2, total: 9, average: 4.5 });
+  assert.deepEqual(o.after, { count: 3, total: 17, average: 5.7 });
+  assert.deepEqual(observe([]).all, { count: 0, total: 0, average: null });
 });

@@ -71,3 +71,14 @@ export const minutes = (n) => {
   const m = a % 60;
   return `${n < 0 ? '-' : ''}${h ? `${h}시간${m ? ` ${m}분` : ''}` : `${m}분`}`;
 };
+
+// 5일 관찰 요약. 규칙 변경 전 = 1·2일차, 후 = 3~5일차. 평균은 소수 첫째 자리 반올림.
+const stat = (days) => {
+  const total = sum(days, 'value');
+  return { count: days.length, total, average: days.length ? Math.round((total * 10) / days.length) / 10 : null };
+};
+export const observe = (days) => ({
+  all: stat(days),
+  before: stat(days.filter((d) => d.day_no <= 2)),
+  after: stat(days.filter((d) => d.day_no >= 3)),
+});

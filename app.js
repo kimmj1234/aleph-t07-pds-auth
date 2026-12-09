@@ -1,10 +1,9 @@
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import * as A from './auth.js';
 import * as L from './logic.js';
 
 const $ = (s) => document.querySelector(s);
 const PRIORITY = { 1: '높음', 2: '보통', 3: '낮음' };
-const TABLES = ['plans', 'plan_revisions', 'tasks', 'executions', 'completions', 'reviews'];
-const db = {};
+let db = {};
 let planId = new URLSearchParams(location.search).get('plan');
 let evidenceKey = null;
 
@@ -21,24 +20,18 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 
-async function api(path, { method = 'GET', body } = {}) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-    method,
-    cache: 'no-store',
-    headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' },
-    body: body && JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(`서버가 요청을 거절했습니다 (${res.status}). 입력값을 확인하고 다시 시도하세요.`);
-  return res.status === 204 ? null : res.json();
-}
+const rpc = A.rpc;
 
 async function load() {
-  const rows = await Promise.all(TABLES.map((t) => api(`${t}?select=*`)));
-  TABLES.forEach((t, i) => { db[t] = rows[i]; });
+  db = await rpc('diary_list');
   render();
 }
 
 function fail(err) {
+  if (err instanceof A.SignedOut) {
+    showGate(err.message);
+    return;
+  }
   const box = $('#error');
   box.hidden = false;
   box.textContent = err instanceof TypeError ? '서버에 연결하지 못했습니다. 네트워크를 확인하고 새로고침하세요.' : err.message;
@@ -85,8 +78,9 @@ function defaultPlan() {
 function render() {
   if (!plan()) planId = defaultPlan();
   renderCover();
+  renderWatch();
   const has = !!plan();
-  for (const s of document.querySelectorAll('.stage')) s.hidden = !has;
+  for (const s of document.querySelectorAll('.plan-only')) s.hidden = !has;
   if (!has) return;
   renderPlan();
   renderTasks();
@@ -193,7 +187,7 @@ function taskRow(t, r) {
   const check = h('button', {
     type: 'button', class: 'check', 'aria-pressed': String(!!done),
     'aria-label': done ? `${t.title}: 완료됨` : `${t.title}: 완료 처리`,
-    onclick: () => { if (!done) save(() => api('rpc/complete_task', { method: 'POST', body: { p_task_id: t.id, p_key: key } }), '완료로 표시했습니다'); },
+    onclick: () => { if (!done) save(() => rpc('diary_complete_task', { p_task_id: t.id, p_key: key }), '완료로 표시했습니다'); },
   });
   const max = Math.max(t.estimated_minutes, spent) || 1;
   const gauge = h('div', { class: 'gauge', role: 'img', 'aria-label': `예상 ${L.minutes(t.estimated_minutes)}, 실제 ${L.minutes(spent)}` }, h('i', { class: 'est' }), h('i', { class: 'act' }));
@@ -210,7 +204,7 @@ function taskRow(t, r) {
         setTimeout(() => { armed = false; e.target.textContent = '삭제'; }, 3000);
         return;
       }
-      save(() => api(`tasks?id=eq.${t.id}`, { method: 'PATCH', body: { deleted_at: new Date().toISOString() } }), '삭제했습니다');
+      save(() => rpc('diary_delete_task', { p_id: t.id }), '삭제했습니다');
     },
   }, '삭제');
 
@@ -226,7 +220,7 @@ function taskRow(t, r) {
     h('div', { class: 'time' }, gauge, h('p', {}, `${L.minutes(spent)} / ${L.minutes(t.estimated_minutes)}`)),
     h('div', { class: 'row-actions' },
       h('button', { type: 'button', class: 'link', onclick: () => runDialog(t.id) }, '시간 기록'),
-      done && h('button', { type: 'button', class: 'link', onclick: () => save(() => api('rpc/reopen_task', { method: 'POST', body: { p_task_id: t.id } }), '진행 중으로 되돌렸습니다') }, '완료 취소'),
+      done && h('button', { type: 'button', class: 'link', onclick: () => save(() => rpc('diary_reopen_task', { p_task_id: t.id }), '진행 중으로 되돌렸습니다') }, '완료 취소'),
       h('button', { type: 'button', class: 'link', onclick: () => taskDialog(t) }, '수정'),
       del));
 }
@@ -325,8 +319,10 @@ function renderSee() {
 let submit;
 const dialog = $('#dialog');
 
-function openDialog(title, fields, onSubmit) {
+function openDialog(title, fields, onSubmit, saveLabel = '저장') {
   $('#dialog-title').textContent = title;
+  $('#dialog-save').textContent = saveLabel;
+  $('#dialog-save').hidden = !onSubmit;
   $('#dialog-fields').replaceChildren(...fields);
   $('#dialog-error').hidden = true;
   submit = onSubmit;
@@ -371,9 +367,9 @@ function planDialog(p, fromReview) {
   ].filter(Boolean), (d) => {
     if (d.period_end < d.period_start) return Promise.resolve(new Error('종료일이 시작일보다 빠릅니다.'));
     const body = { ...d, priority: Number(d.priority), estimated_minutes: Number(d.estimated_minutes) };
-    if (p) return save(() => api(`plans?id=eq.${p.id}`, { method: 'PATCH', body }), '고쳤습니다. 이전 내용은 수정 이력에 있습니다');
+    if (p) return save(() => rpc('diary_save_plan', { p_data: body, p_id: p.id }), '고쳤습니다. 이전 내용은 수정 이력에 있습니다');
     return save(async () => {
-      const [row] = await api('plans', { method: 'POST', body: { ...body, source_review_id: fromReview?.id ?? null } });
+      const row = await rpc('diary_save_plan', { p_data: { ...body, source_review_id: fromReview?.id ?? null } });
       planId = row.id;
       history.replaceState(null, '', `?plan=${row.id}`);
     }, '계획을 만들었습니다');
@@ -390,8 +386,8 @@ function taskDialog(t) {
   ], (d) => {
     const body = { title: d.title, due_date: d.due_date || null, priority: Number(d.priority), estimated_minutes: Number(d.estimated_minutes), tags: L.parseTags(d.tags) };
     return t
-      ? save(() => api(`tasks?id=eq.${t.id}`, { method: 'PATCH', body }), '수정했습니다')
-      : save(() => api('tasks', { method: 'POST', body: { ...body, plan_id: planId } }), '할 일을 추가했습니다');
+      ? save(() => rpc('diary_save_task', { p_data: body, p_id: t.id }), '수정했습니다')
+      : save(() => rpc('diary_save_task', { p_data: { ...body, plan_id: planId } }), '할 일을 추가했습니다');
   });
 }
 
@@ -412,9 +408,8 @@ function runDialog(taskId) {
     field('막힘 사유(없으면 비움)', { name: 'blocker', maxlength: 500 }, true),
   ], (d) => {
     if (d.end < d.start) return Promise.resolve(new Error('종료 시각이 시작 시각보다 빠릅니다.'));
-    return save(() => api('executions', {
-      method: 'POST',
-      body: { task_id: taskId, started_at: L.seoulToISO(d.start), ended_at: L.seoulToISO(d.end), actual_minutes: Number(d.actual_minutes), blocker: d.blocker.trim() || null },
+    return save(() => rpc('diary_add_execution', {
+      p_data: { task_id: taskId, started_at: L.seoulToISO(d.start), ended_at: L.seoulToISO(d.end), actual_minutes: Number(d.actual_minutes), blocker: d.blocker.trim() || null },
     }), '실행 기록을 저장했습니다');
   });
 }
@@ -434,14 +429,14 @@ $('#improve').addEventListener('submit', async (e) => {
   const form = e.target;
   const r = stats();
   const metrics = { planned: r.planned.length, done: r.done.length, late: r.late.length, blocked: r.blocked.length, estimated: r.estimated, actual: r.actual, diff: r.diff };
-  const ok = await save(() => api('reviews', { method: 'POST', body: { plan_id: planId, improvement: form.improvement.value.trim(), metrics } }), '회고를 저장했습니다');
+  const ok = await save(() => rpc('diary_add_review', { p_data: { plan_id: planId, improvement: form.improvement.value.trim(), metrics } }), '회고를 저장했습니다');
   if (ok === true) form.reset();
 });
 
 $('#export').addEventListener('click', async () => {
   try {
     await load();
-    const data = { exported_at: new Date().toISOString(), schema: 'contracts/pds-schema-v2.json', timezone: L.TZ, duration_unit: 'minutes', ...db };
+    const data = { exported_at: new Date().toISOString(), schema: 'contracts/pds-schema-v3.json', account: A.currentEmail(), timezone: L.TZ, duration_unit: 'minutes', ...db };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     h('a', { href: url, download: `pds-diary-${L.seoulDate()}.json` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -451,6 +446,250 @@ $('#export').addEventListener('click', async () => {
   }
 });
 
+/* ---------- 5일 관찰 ---------- */
+const RULE_DEFAULTS = {
+  missing_rule: '기록하지 않은 날짜는 0으로 채우지 않고 빼며, 기록한 날 5개만 센다',
+  duplicate_rule: '한 날짜에는 한 건만 저장하고, 두 번째 저장은 서버가 거절한다',
+  outlier_rule: '크거나 작은 값도 지우지 않고 그대로 계산하며, 이유를 메모에 적는다',
+  rounding_rule: '평균은 소수 첫째 자리까지 반올림한다',
+};
+const RULE_LABEL = {
+  metric: '지표', unit: '단위', calc_rule: '계산 규칙', missing_rule: '빠진 값', duplicate_rule: '겹친 값',
+  outlier_rule: '튀는 값', rounding_rule: '반올림', week_start: '한 주의 시작', plan_rule: '처음 계획 규칙',
+};
+
+function watchForm(cls, fields, buttonText, onSubmit) {
+  return h('form', {
+    class: cls,
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const button = e.submitter;
+      button.disabled = true;
+      await onSubmit(Object.fromEntries(new FormData(e.target)));
+      button.disabled = false;
+    },
+  }, fields, h('button', { class: 'btn' }, buttonText));
+}
+
+function startForm() {
+  const text = (label, name, placeholder, max, value) => field(label, { name, placeholder, value, required: true, maxlength: max }, true);
+  return watchForm('fields watch-start', [
+    h('p', { class: 'wide lead' }, '1일차를 남기기 전에 아래를 정합니다. 저장하면 바꿀 수 없습니다.'),
+    text('답하려는 질문 한 문장', 'question', '예: 할 일을 5개까지만 잡으면 더 많이 끝낼까?', 300),
+    field('지표', { name: 'metric', placeholder: '예: 하루에 완료한 할 일 수', required: true, maxlength: 100 }),
+    field('단위', { name: 'unit', placeholder: '예: 개, 분', required: true, maxlength: 20 }),
+    text('계산 규칙', 'calc_rule', '예: 그날 완료한 할 일을 센다. 합계는 일별 값의 합, 평균은 합계 ÷ 일수', 500),
+    text('지금의 계획 규칙', 'plan_rule', '예: 할 일을 생각나는 대로 모두 적는다', 300),
+    text('빠진 값', 'missing_rule', '', 300, RULE_DEFAULTS.missing_rule),
+    text('겹친 값', 'duplicate_rule', '', 300, RULE_DEFAULTS.duplicate_rule),
+    text('튀는 값', 'outlier_rule', '', 300, RULE_DEFAULTS.outlier_rule),
+    text('반올림', 'rounding_rule', '', 300, RULE_DEFAULTS.rounding_rule),
+    field('한 주의 시작', { name: 'week_start', value: '월요일', options: [['월요일', '월요일'], ['일요일', '일요일']] }),
+  ], '관찰 시작', (d) => save(() => rpc('diary_start_observation', { p_data: d }), '관찰을 시작했습니다'));
+}
+
+function renderWatch() {
+  const box = $('#watch-body');
+  const o = db.observations[0];
+  if (!o) {
+    if (!box.querySelector('.watch-start')) box.replaceChildren(startForm());
+    return;
+  }
+  const days = db.observation_days;
+  const change = db.rule_changes[0];
+  const today = L.seoulDate();
+  const recordedToday = days.some((d) => d.day === today);
+
+  const stamps = h('ol', { class: 'stamps' }, [1, 2, 3, 4, 5].map((n) => {
+    const d = days.find((x) => x.day_no === n);
+    return h('li', { class: `${d ? 'filled' : n === days.length + 1 ? 'next' : ''}${n === 3 ? ' after-change' : ''}` },
+      h('span', {}, `${n}일차`),
+      h('b', {}, d ? String(d.value) : ''),
+      h('small', {}, d ? `${d.day} ${when(d.created_at).split(' ').pop()}` : '비어 있음'),
+      d?.note && h('em', {}, d.note));
+  }));
+
+  const ruleNote = change
+    ? h('div', { class: 'rule-note' },
+      h('p', {}, h('span', {}, '바꾼 규칙'), change.new_rule),
+      h('p', {}, h('span', {}, '이유'), change.reason),
+      h('p', { class: 'meta' }, h('span', {}, `${when(change.changed_at)}에 변경`), h('span', {}, '1일차·2일차 기록 뒤, 3일차 앞'), h('code', {}, `1일차 ${change.day1_id.slice(0, 8)} / 2일차 ${change.day2_id.slice(0, 8)}`)))
+    : null;
+
+  let action = null;
+  if (days.length === 2 && !change) {
+    action = watchForm('watch-act change', [
+      h('h3', {}, '3일차 전에 계획 규칙을 하나만 바꾸세요'),
+      h('p', { class: 'meta' }, `지금 규칙: ${o.plan_rule}`),
+      field('새 규칙', { name: 'rule', required: true, maxlength: 300 }, true),
+      field('바꾸는 이유', { name: 'reason', required: true, maxlength: 500 }, true),
+    ], '규칙 바꾸기', (d) => save(() => rpc('diary_change_rule', { p_rule: d.rule, p_reason: d.reason }), '규칙을 바꿨습니다'));
+  } else if (days.length < 5 && !recordedToday) {
+    const doneToday = db.completions.filter((c) => !c.reverted_at && L.seoulDate(new Date(c.completed_at)) === today).length;
+    const spentToday = db.executions.filter((e) => L.seoulDate(new Date(e.started_at)) === today).reduce((n, e) => n + e.actual_minutes, 0);
+    action = watchForm('watch-act', [
+      h('h3', {}, `${days.length + 1}일차 기록, ${today}`),
+      h('p', { class: 'meta' }, `다이어리에 남은 오늘 기록: 완료 ${doneToday}개, 실행 ${L.minutes(spentToday)}`),
+      field(`${o.metric} (${o.unit})`, { name: 'value', type: 'number', min: 0, max: 100000, required: true, inputmode: 'numeric' }),
+      field('메모(선택)', { name: 'note', maxlength: 500 }),
+    ], '오늘 값 남기기', (d) => save(() => rpc('diary_add_day', { p_value: Number(d.value), p_note: d.note.trim() || null }), '오늘 기록을 남겼습니다'));
+  } else {
+    action = h('p', { class: 'watch-act done-msg' }, days.length === 5 ? '5일 기록을 모두 남겼습니다.' : '오늘 기록은 남겼습니다. 다음 기록은 내일 이후에 남길 수 있습니다.');
+  }
+
+  const s = L.observe(days);
+  const num = (v) => (v == null ? '-' : String(v));
+  const row = (label, x) => h('tr', {}, h('th', { scope: 'row' }, label), h('td', {}, `${x.count}일`), h('td', {}, `${num(x.total)} ${o.unit}`), h('td', {}, x.average == null ? '-' : `${x.average} ${o.unit}`));
+  const table = h('table', { class: 'compare' },
+    h('caption', {}, `${o.metric}: 합계와 평균`),
+    h('thead', {}, h('tr', {}, ['구간', '일수', '합계', '평균'].map((t) => h('th', { scope: 'col' }, t)))),
+    h('tbody', {}, row('규칙 바꾸기 전 (1·2일차)', s.before), row('바꾼 뒤 (3~5일차)', s.after), row('5일 전체', s.all)),
+  );
+  const hand = days.length ? h('p', { class: 'hand' }, `손으로 확인: ${days.map((d) => d.value).join(' + ')} = ${s.all.total}, ${s.all.total} ÷ ${s.all.count} = ${s.all.average}`) : null;
+
+  box.replaceChildren(...[
+    h('p', { class: 'question' }, o.question),
+    stamps, ruleNote, action, table, hand,
+    h('details', { class: 'rules' }, h('summary', {}, '고정한 지표와 계산 규칙'),
+      h('dl', { class: 'facts' }, Object.entries(RULE_LABEL).map(([k, label]) => [h('dt', {}, label), h('dd', {}, o[k])]))),
+  ].filter(Boolean));
+}
+
+/* ---------- 문: 로그인, 가입, 계정 ---------- */
+const authForm = $('#auth');
+let mode = 'in';
+
+function setMode(next) {
+  mode = next;
+  const up = mode === 'up';
+  for (const b of document.querySelectorAll('.seg button')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  $('#confirm-field').hidden = !up;
+  $('#pw-hint').hidden = !up;
+  authForm.password.autocomplete = up ? 'new-password' : 'current-password';
+  $('#auth-submit').textContent = up ? '가입하고 열기' : '로그인';
+  $('#auth-error').hidden = true;
+}
+
+function authFail(message) {
+  $('#auth-error').hidden = false;
+  $('#auth-error').textContent = message;
+}
+
+// 로그아웃하면 화면에 남은 자료까지 지운 뒤 문을 닫는다.
+function showGate(message) {
+  db = {};
+  planId = null;
+  evidenceKey = null;
+  if (dialog.open) dialog.close();
+  for (const id of ['plan-tabs', 'cover-title', 'cover-sub', 'drift', 'plan-facts', 'revisions', 'tasks', 'runs', 'metrics', 'evidence', 'reviews', 'watch-body', 'who', 'error', 'dialog-fields']) $(`#${id}`).replaceChildren();
+  $('#improve').reset();
+  $('#filters').reset();
+  history.replaceState(null, '', location.pathname);
+  $('#app').hidden = true;
+  $('#gate').hidden = false;
+  $('#gate').classList.remove('opening');
+  authForm.reset();
+  setMode('in');
+  if (message) authFail(message);
+}
+
+async function openDiary(animate) {
+  planId = new URLSearchParams(location.search).get('plan');
+  $('#who').textContent = A.currentEmail();
+  const data = await rpc('diary_list'); // 서버가 허락한 뒤에만 연다
+  if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    $('#gate').classList.add('opening');
+    await new Promise((r) => setTimeout(r, 620));
+  }
+  db = data;
+  $('#gate').hidden = true;
+  $('#app').hidden = false;
+  $('#error').hidden = true;
+  render();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+for (const b of document.querySelectorAll('.seg button')) b.addEventListener('click', () => setMode(b.dataset.mode));
+
+authForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { email, password, confirm } = Object.fromEntries(new FormData(authForm));
+  if (!authForm.email.validity.valid || !email) return authFail('이메일 주소를 확인해 주세요.');
+  if (!password) return authFail('비밀번호를 입력해 주세요.');
+  if (mode === 'up' && password.length < 8) return authFail('비밀번호는 8자 이상이어야 합니다.');
+  if (mode === 'up' && password !== confirm) return authFail('두 비밀번호가 서로 다릅니다.');
+  const button = $('#auth-submit');
+  button.disabled = true;
+  $('#auth-error').hidden = true;
+  try {
+    await (mode === 'up' ? A.signUp : A.signIn)(email.trim(), password);
+    await openDiary(true);
+    authForm.reset();
+  } catch (err) {
+    authFail(err instanceof TypeError ? '서버에 연결하지 못했습니다. 네트워크를 확인하세요.' : err.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$('#logout').addEventListener('click', async () => {
+  try {
+    await A.signOut();
+    showGate();
+    toast('로그아웃했습니다');
+  } catch (err) {
+    fail(err);
+  }
+});
+
+$('#account').addEventListener('click', () => {
+  openDialog('계정', [
+    h('p', { class: 'wide dialog-sub' }, A.currentEmail()),
+    h('button', { type: 'button', class: 'btn ghost', onclick: () => { dialog.close(); passwordDialog(); } }, '비밀번호 바꾸기'),
+    h('button', { type: 'button', class: 'btn ghost danger-btn', onclick: () => { dialog.close(); deleteDialog(); } }, '계정 삭제'),
+    h('p', { class: 'wide hint' }, '계정을 삭제하면 계획, 할 일, 실행 기록, 회고, 관찰 기록이 모두 함께 지워지고 되돌릴 수 없습니다. 먼저 "내보내기"로 파일을 받아 두세요.'),
+  ], null);
+});
+
+// 계정 창의 저장 요청도 같은 입력 창을 쓴다. 성공하면 true, 실패하면 Error를 돌려준다.
+const attempt = async (work) => {
+  try {
+    await work();
+    return true;
+  } catch (err) {
+    return err;
+  }
+};
+
+function passwordDialog() {
+  openDialog('비밀번호 바꾸기', [
+    field('새 비밀번호(8자 이상)', { name: 'password', type: 'password', required: true, minlength: 8, maxlength: 72, autocomplete: 'new-password' }, true),
+    field('한 번 더', { name: 'confirm', type: 'password', required: true, minlength: 8, maxlength: 72, autocomplete: 'new-password' }, true),
+    h('p', { class: 'wide hint' }, '바꾸면 모든 기기에서 로그아웃되고, 이전에 발급한 접속 값은 쓸 수 없게 됩니다.'),
+  ], (d) => {
+    if (d.password !== d.confirm) return Promise.resolve(new Error('두 비밀번호가 서로 다릅니다.'));
+    return attempt(async () => {
+      await A.changePassword(d.password);
+      showGate();
+      toast('비밀번호를 바꿨습니다. 새 비밀번호로 로그인하세요');
+    });
+  }, '바꾸기');
+}
+
+function deleteDialog() {
+  openDialog('계정 삭제', [
+    h('p', { class: 'wide' }, '이 계정과 계획, 할 일, 실행 기록, 회고, 관찰 기록이 모두 지워집니다. 되돌릴 수 없습니다.'),
+    field('계속하려면 "삭제"라고 입력', { name: 'word', required: true, autocomplete: 'off' }, true),
+  ], (d) => {
+    if (d.word.trim() !== '삭제') return Promise.resolve(new Error('"삭제"라고 정확히 입력해 주세요.'));
+    return attempt(async () => {
+      await A.deleteAccount();
+      showGate();
+      toast('계정과 기록을 모두 지웠습니다');
+    });
+  }, '영구 삭제');
+}
+
 // 색인 탭: 지금 보고 있는 단계를 표시
 const seen = new IntersectionObserver((entries) => {
   for (const e of entries) {
@@ -458,6 +697,11 @@ const seen = new IntersectionObserver((entries) => {
     for (const a of document.querySelectorAll('.index a')) a.toggleAttribute('aria-current', a.dataset.stage === e.target.dataset.stage);
   }
 }, { rootMargin: '-40% 0px -55% 0px' });
-document.querySelectorAll('.stage').forEach((s) => seen.observe(s));
+document.querySelectorAll('.cover, .stage').forEach((s) => seen.observe(s));
 
-load().catch((err) => { $('#cover-title').textContent = '다이어리를 열지 못했습니다'; fail(err); });
+// 다른 탭에서 로그아웃하면 이 탭도 닫는다.
+window.addEventListener('storage', (e) => { if (e.key === 'pds7.session' && !e.newValue) location.reload(); });
+// 뒤로 가기로 예전 화면이 되살아나지 않게
+window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
+
+if (A.currentEmail()) openDiary(false).catch((err) => showGate(err instanceof TypeError ? '서버에 연결하지 못했습니다.' : err.message));

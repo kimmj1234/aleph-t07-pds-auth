@@ -3,100 +3,147 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src https://cdn.jsdelivr.net https://fonts.gstatic.com; connect-src 'self' https://*.supabase.co; img-src 'self' data:; base-uri 'none'">
-  <title>어긋남 일기 | Plan-Do-See 다이어리</title>
-  <meta name="description" content="계획, 실행, 회고를 이어서 내 계획이 어느 쪽으로 빗나가는지 보는 다이어리">
-  <meta name="theme-color" content="#222a4a">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='8' width='20' height='6' rx='3' fill='%23f5c451'/%3E%3Crect x='9' y='18' width='20' height='6' rx='3' fill='%23f29dbd'/%3E%3C/svg%3E">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src https://cdn.jsdelivr.net https://fonts.gstatic.com; connect-src 'self' https://*.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>어긋남 일기 | 나만 여는 Plan-Do-See 다이어리</title>
+  <meta name="description" content="로그인한 본인만 여는 계획·실행·회고 다이어리">
+  <meta name="theme-color" content="#14362e">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='5' y='3' width='22' height='26' rx='3' fill='%23cbbfa4'/%3E%3Crect x='19' y='3' width='4' height='26' fill='%23c8371f'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@500;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main">본문으로 건너뛰기</a>
-
-  <header class="top">
-    <p class="brand">어긋남 일기</p>
-    <nav class="index" aria-label="다이어리 색인">
-      <a href="#plan" data-stage="plan">계획</a>
-      <a href="#do" data-stage="do">실행</a>
-      <a href="#see" data-stage="see">회고</a>
-    </nav>
-    <button type="button" class="btn ghost" id="export">내보내기</button>
-  </header>
-
-  <p class="notice" role="note">지금은 로그인이 없어 링크를 아는 사람은 누구나 볼 수 있습니다. 남이 봐도 괜찮은 내용만 넣으세요</p>
-
-  <main id="main" class="sheet">
-    <section class="cover" aria-labelledby="cover-title">
-      <div class="plan-switch">
-        <div id="plan-tabs" role="group" aria-label="계획 고르기"></div>
-        <button type="button" class="btn small" id="new-plan">새 계획</button>
-      </div>
-      <h1 id="cover-title">불러오는 중</h1>
-      <p id="cover-sub" class="cover-sub"></p>
-      <div id="drift" class="drift"></div>
-    </section>
-
-    <p id="error" class="error" role="alert" hidden></p>
-
-    <section id="plan" class="stage" data-stage="plan" aria-labelledby="h-plan">
-      <header class="stage-head">
-        <h2 id="h-plan">계획</h2>
-        <p>처음 세운 내용은 고쳐도 남습니다.</p>
-        <button type="button" class="btn" id="edit-plan">계획 고치기</button>
-      </header>
-      <div class="plan-grid">
-        <div id="plan-facts"></div>
-        <div>
-          <h3>수정 이력</h3>
-          <ol id="revisions" class="timeline"></ol>
+  <!-- 첫 화면: 닫힌 일기장. 로그인 전에는 자료를 요청하지도, 그리지도 않는다. -->
+  <main id="gate" class="gate">
+    <div class="desk">
+      <div class="book" aria-hidden="true">
+        <div class="elastic"></div>
+        <div class="obi">
+          <p class="obi-title">어긋남 일기</p>
+          <p>계획과 실제 사이를 나만 펼쳐 보는 공책</p>
         </div>
+        <div class="ribbon"></div>
       </div>
-    </section>
+    </div>
 
-    <section id="do" class="stage" data-stage="do" aria-labelledby="h-do">
-      <header class="stage-head">
-        <h2 id="h-do">실행</h2>
-        <p>할 일을 처리하고, 실제로 걸린 시간을 적습니다.</p>
-        <button type="button" class="btn" id="new-task">할 일 추가</button>
-      </header>
-
-      <form id="filters" class="filters" role="search" aria-label="할 일 검색, 필터, 정렬">
-        <label class="grow"><span>검색</span><input type="search" name="q" placeholder="제목 또는 태그"></label>
-        <label><span>상태</span><select name="status"><option value="all">전체</option><option value="open">진행 중</option><option value="done">완료</option></select></label>
-        <label><span>우선순위</span><select name="priority"><option value="">전체</option><option value="1">높음</option><option value="2">보통</option><option value="3">낮음</option></select></label>
-        <label><span>태그</span><select name="tag"><option value="">전체</option></select></label>
-        <label><span>정렬</span><select name="sort"></select></label>
+    <section class="lock" aria-labelledby="gate-title">
+      <h1 id="gate-title">일기장 열기</h1>
+      <p class="lock-sub">기록은 로그인한 본인에게만 보입니다.</p>
+      <div class="seg" role="group" aria-label="로그인 또는 가입">
+        <button type="button" data-mode="in" aria-pressed="true">로그인</button>
+        <button type="button" data-mode="up" aria-pressed="false">가입</button>
+      </div>
+      <form id="auth" novalidate>
+        <label><span>이메일</span><input type="email" name="email" autocomplete="username" required maxlength="200"></label>
+        <label><span>비밀번호</span><input type="password" name="password" autocomplete="current-password" required maxlength="72"></label>
+        <label id="confirm-field" hidden><span>비밀번호 한 번 더</span><input type="password" name="confirm" autocomplete="new-password" maxlength="72"></label>
+        <p id="pw-hint" class="hint" hidden>비밀번호는 8자 이상이어야 합니다. 다른 곳에서 쓰지 않는 것을 권합니다.</p>
+        <p id="auth-error" class="error" role="alert" hidden></p>
+        <button class="btn wide-btn" id="auth-submit">로그인</button>
       </form>
-      <p id="sort-note" class="sort-note" aria-live="polite"></p>
-      <ul id="tasks" class="tasks"></ul>
-
-      <h3 class="log-title">실행 기록</h3>
-      <ol id="runs" class="timeline runs"></ol>
-    </section>
-
-    <section id="see" class="stage" data-stage="see" aria-labelledby="h-see">
-      <header class="stage-head">
-        <h2 id="h-see">회고</h2>
-        <p>숫자를 누르면 그 숫자를 만든 기록이 열립니다.</p>
-      </header>
-      <div id="metrics" class="metrics"></div>
-      <div id="evidence" class="evidence" tabindex="-1" aria-live="polite" hidden></div>
-
-      <form id="improve" class="improve">
-        <label for="improvement">다음 계획에 반영할 개선점 한 줄</label>
-        <div class="row">
-          <input id="improvement" name="improvement" required maxlength="300" placeholder="예: 허락이 필요한 일은 시작 전에 먼저 받는다">
-          <button class="btn">회고 저장</button>
-        </div>
-      </form>
-      <ul id="reviews" class="reviews"></ul>
+      <p class="hint">계정을 삭제하면 그 계정의 모든 기록이 함께 지워집니다.</p>
     </section>
   </main>
 
-  <footer class="foot">시간은 분 단위로 저장하고, 날짜는 서울 시간 기준입니다.</footer>
+  <div id="app" class="app" hidden>
+    <a class="skip" href="#main">본문으로 건너뛰기</a>
+
+    <header class="rail">
+      <p class="brand">어긋남 일기</p>
+      <nav class="index" aria-label="다이어리 색인">
+        <a href="#plan" data-stage="plan">계획</a>
+        <a href="#do" data-stage="do">실행</a>
+        <a href="#see" data-stage="see">회고</a>
+        <a href="#watch" data-stage="watch">5일 관찰</a>
+      </nav>
+      <div class="me">
+        <p id="who" class="who"></p>
+        <button type="button" class="rail-btn" id="export">내보내기</button>
+        <button type="button" class="rail-btn" id="account">계정</button>
+        <button type="button" class="rail-btn" id="logout">로그아웃</button>
+      </div>
+    </header>
+
+    <main id="main" class="sheet" tabindex="-1">
+      <section class="cover" aria-labelledby="cover-title">
+        <div class="plan-switch">
+          <div id="plan-tabs" role="group" aria-label="계획 고르기"></div>
+          <button type="button" class="btn small" id="new-plan">새 계획</button>
+        </div>
+        <h1 id="cover-title">불러오는 중</h1>
+        <p id="cover-sub" class="cover-sub"></p>
+        <div id="drift" class="drift"></div>
+      </section>
+
+      <p id="error" class="error" role="alert" hidden></p>
+
+      <section id="plan" class="stage plan-only" data-stage="plan" aria-labelledby="h-plan">
+        <header class="stage-head">
+          <h2 id="h-plan">계획</h2>
+          <p>처음 세운 내용은 고쳐도 남습니다.</p>
+          <button type="button" class="btn" id="edit-plan">계획 고치기</button>
+        </header>
+        <div class="plan-grid">
+          <div id="plan-facts"></div>
+          <div>
+            <h3>수정 이력</h3>
+            <ol id="revisions" class="timeline"></ol>
+          </div>
+        </div>
+      </section>
+
+      <section id="do" class="stage plan-only" data-stage="do" aria-labelledby="h-do">
+        <header class="stage-head">
+          <h2 id="h-do">실행</h2>
+          <p>할 일을 처리하고, 실제로 걸린 시간을 적습니다.</p>
+          <button type="button" class="btn" id="new-task">할 일 추가</button>
+        </header>
+
+        <form id="filters" class="filters" role="search" aria-label="할 일 검색, 필터, 정렬">
+          <label class="grow"><span>검색</span><input type="search" name="q" placeholder="제목 또는 태그"></label>
+          <label><span>상태</span><select name="status"><option value="all">전체</option><option value="open">진행 중</option><option value="done">완료</option></select></label>
+          <label><span>우선순위</span><select name="priority"><option value="">전체</option><option value="1">높음</option><option value="2">보통</option><option value="3">낮음</option></select></label>
+          <label><span>태그</span><select name="tag"><option value="">전체</option></select></label>
+          <label><span>정렬</span><select name="sort"></select></label>
+        </form>
+        <p id="sort-note" class="sort-note" aria-live="polite"></p>
+        <ul id="tasks" class="tasks"></ul>
+
+        <h3 class="log-title">실행 기록</h3>
+        <ol id="runs" class="timeline runs"></ol>
+      </section>
+
+      <section id="see" class="stage plan-only" data-stage="see" aria-labelledby="h-see">
+        <header class="stage-head">
+          <h2 id="h-see">회고</h2>
+          <p>숫자를 누르면 그 숫자를 만든 기록이 열립니다.</p>
+        </header>
+        <div id="metrics" class="metrics"></div>
+        <div id="evidence" class="evidence" tabindex="-1" aria-live="polite" hidden></div>
+
+        <form id="improve" class="improve">
+          <label for="improvement">다음 계획에 반영할 개선점 한 줄</label>
+          <div class="row">
+            <input id="improvement" name="improvement" required maxlength="300" placeholder="예: 허락이 필요한 일은 시작 전에 먼저 받는다">
+            <button class="btn">회고 저장</button>
+          </div>
+        </form>
+        <ul id="reviews" class="reviews"></ul>
+      </section>
+
+      <section id="watch" class="stage" data-stage="watch" aria-labelledby="h-watch">
+        <header class="stage-head">
+          <h2 id="h-watch">5일 관찰</h2>
+          <p>하루 한 번 값을 남기고, 3일차 전에 계획 규칙을 하나만 바꿔 같은 지표로 비교합니다.</p>
+        </header>
+        <div id="watch-body"></div>
+      </section>
+    </main>
+
+    <footer class="foot">시간은 분 단위, 날짜는 서울 시간 기준입니다. 계정을 삭제하면 모든 기록이 함께 지워집니다.</footer>
+  </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
@@ -112,6 +159,6 @@
     </form>
   </dialog>
 
-  <noscript><p class="notice">이 다이어리는 자바스크립트가 필요합니다.</p></noscript>
+  <noscript><p class="error">이 다이어리는 자바스크립트가 필요합니다.</p></noscript>
 </body>
 </html>
